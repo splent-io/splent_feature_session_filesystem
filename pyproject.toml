@@ -9,7 +9,8 @@ readme = "README.md"
 requires-python = ">=3.13"
 
 dependencies = [
-
+    # Imported directly by cache.py. Flask-Session brings it too.
+    "cachelib>=0.13",
 ]
 
 [tool.setuptools]
@@ -46,7 +47,7 @@ docker     = []
 
 [tool.splent.contract.requires]
 features = []
-env_vars = ["SESSION_FILE_DIR"]
+env_vars = ["SESSION_FILE_ANONYMOUS_LIFETIME", "SESSION_FILE_CLEANUP_INTERVAL", "SESSION_FILE_DIR", "SESSION_FILE_THRESHOLD"]
 signals  = []
 
 [tool.splent.contract.extensible]
@@ -57,8 +58,22 @@ hooks     = []
 routes    = true
 
 # ── Configuration ─────────────────────────────────────────────────────────
+# What each setting does and how to size it is in the README.
 [tool.splent.config]
 # Where session files are written. Under /tmp by default, which means
-# sessions do not survive a container restart. A product that minds sets a
-# path on a volume.
+# sessions do not survive a container being recreated. A product that minds
+# sets a path on a volume.
 SESSION_FILE_DIR = "/tmp/flask_sessions"
+# How many sessions are kept before the ones closest to expiry are evicted,
+# 0 for no limit.
+# Every anonymous visit to a page with a form stores one for its CSRF token,
+# and cachelib's own default of 500 signed members out after 500 of them.
+SESSION_FILE_THRESHOLD = 100000
+# Seconds a session nobody signed in to is kept, a day by default, 0 for
+# the same as a member's. Shorter than a member's, so a full store evicts
+# visitors first.
+SESSION_FILE_ANONYMOUS_LIFETIME = 86400
+# Least seconds between two sweeps for expired sessions, shared by every
+# worker using the directory, 0 to sweep only when the store is over its
+# threshold.
+SESSION_FILE_CLEANUP_INTERVAL = 3600

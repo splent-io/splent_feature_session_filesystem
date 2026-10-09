@@ -6,9 +6,10 @@ session_filesystem_bp = BaseBlueprint(
 
 
 def init_feature(app):
-    from splent_io.splent_feature_session_filesystem.config import inject_config
-
-    inject_config(app)
+    # Nothing to do here. The feature loader calls config.inject_config
+    # before init_feature, in dev and in prod, and calling it again would
+    # build a second session store.
+    pass
 
 
 def inject_context_vars(app):
