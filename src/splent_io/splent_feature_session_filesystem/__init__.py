@@ -6,10 +6,12 @@ session_filesystem_bp = BaseBlueprint(
 
 
 def init_feature(app):
-    # Nothing to do here. The feature loader calls config.inject_config
-    # before init_feature, in dev and in prod, and calling it again would
-    # build a second session store.
-    pass
+    from splent_io.splent_feature_session_filesystem.config import build_store
+
+    # Here, not in inject_config: the framework resolves SESSION_FILE_* right
+    # after inject_config, and the store is built from what it resolved. The
+    # framework starts Flask-Session once every feature has loaded.
+    build_store(app)
 
 
 def inject_context_vars(app):

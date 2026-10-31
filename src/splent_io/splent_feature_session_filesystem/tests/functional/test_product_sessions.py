@@ -18,11 +18,9 @@ import pytest
 from flask import request
 from flask_session.cachelib import CacheLibSessionInterface
 
+from splent_framework.params import runtime
+
 from splent_io.splent_feature_session_filesystem.cache import SessionFileCache
-from splent_io.splent_feature_session_filesystem.config import (
-    DEFAULT_THRESHOLD,
-    _count,
-)
 
 #: cachelib's own default, which signed everybody out in the rehearsal.
 CACHELIB_THRESHOLD = 500
@@ -81,11 +79,14 @@ def test_the_product_keeps_sessions_in_this_features_store(test_app):
     assert interface.cache._threshold == config["SESSION_FILE_THRESHOLD"]
     # What the product's environment asks for, the feature's default when
     # it asks for nothing, and never cachelib's 500 by accident.
-    raw = os.getenv("SESSION_FILE_THRESHOLD")
-    assert config["SESSION_FILE_THRESHOLD"] == _count(
-        "SESSION_FILE_THRESHOLD", raw, DEFAULT_THRESHOLD
+    raw = (os.getenv("SESSION_FILE_THRESHOLD") or "").strip()
+    default = (
+        test_app.extensions[runtime.PARAMS_KEY]
+        .lookup("session_filesystem", "SESSION_FILE_THRESHOLD")
+        .default
     )
-    if not (raw or "").strip():
+    assert config["SESSION_FILE_THRESHOLD"] == (int(raw) if raw else default)
+    if not raw:
         assert config["SESSION_FILE_THRESHOLD"] != CACHELIB_THRESHOLD
 
 

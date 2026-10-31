@@ -140,8 +140,9 @@ is, and change nothing outside this feature.
 
 ## How it is wired
 
-`config.py` sets `SESSION_TYPE` to `cachelib` and hands Flask-Session a
-`SessionFileCache` from `cache.py`. That class is cachelib's
+`config.py` sets `SESSION_TYPE` to `cachelib`, and `init_feature` hands
+Flask-Session a `SessionFileCache` from `cache.py`, built from the settings
+the framework resolved. That class is cachelib's
 `FileSystemCache` with the changes above. It writes the same file format,
 so sessions written by earlier versions of this feature, which used
 Flask-Session's deprecated `filesystem` type, survive the upgrade. It has

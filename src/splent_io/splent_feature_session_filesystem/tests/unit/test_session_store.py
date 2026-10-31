@@ -7,7 +7,8 @@ CSRF token, cachelib keeps 500 files by default, and once over that it
 deletes the files closest to expiry, which were the signed-in ones.
 
 These tests rebuild that situation in a small Flask app wired exactly as a
-product is: Flask-Session, CSRFProtect and this feature's inject_config.
+product is: Flask-Session, CSRFProtect and this feature's configuration,
+resolved by the framework as at boot.
 Sessions live in a temporary directory, so nothing outside the test is
 touched.
 """
@@ -16,17 +17,23 @@ import logging
 import os
 import re
 import threading
+import tomllib
+from pathlib import Path
 
 import pytest
 from cachelib.file import FileSystemCache
 from flask import Flask, render_template_string, session
 from flask_session import Session
 from flask_wtf.csrf import CSRFProtect
+from splent_framework.params import runtime
+from splent_framework.params.schema import read_pyproject
 
 from splent_io.splent_feature_session_filesystem import cache as cache_module
 from splent_io.splent_feature_session_filesystem.cache import SessionFileCache
 from splent_io.splent_feature_session_filesystem import init_feature
 from splent_io.splent_feature_session_filesystem.config import inject_config
+
+PYPROJECT = Path(__file__).resolve().parents[5] / "pyproject.toml"
 
 FORM = '<form method="post"><input name="csrf_token" value="{{ csrf_token() }}"></form>'
 TOKEN = re.compile(r'name="csrf_token" value="([^"]+)"')
@@ -100,13 +107,30 @@ class Scans:
         return len(self.threads)
 
 
+def configure_store(app, **product):
+    """What the feature loader does: inject_config, the framework resolving
+    the SESSION_FILE_* values (``product`` those the product's
+    [tool.splent.config] decides), then init_feature."""
+    if not PYPROJECT.is_file():
+        pytest.skip("an installed package ships no pyproject.toml")
+    declared = read_pyproject(
+        "splent_feature_session_filesystem", tomllib.loads(PYPROJECT.read_text())
+    )
+    registry = runtime.ParamRegistry(product)
+    registry.add(declared)
+    app.extensions[runtime.PARAMS_KEY] = registry
+    inject_config(app)
+    runtime.resolve_feature(app, "splent_io.splent_feature_session_filesystem")
+    init_feature(app)
+
+
 def build_app(session_dir, configure=None):
     """A product in miniature: a login form and a page only members see."""
     app = Flask(__name__)
     app.config.update(SECRET_KEY="test", TESTING=True)
     if configure is None:
         os.environ["SESSION_FILE_DIR"] = str(session_dir)
-        inject_config(app)
+        configure_store(app)
     else:
         configure(app)
     Session(app)
@@ -219,7 +243,7 @@ def test_an_anonymous_form_still_passes_its_csrf_check(tmp_path):
 def test_defaults_suit_production(tmp_path):
     app = Flask(__name__)
     os.environ["SESSION_FILE_DIR"] = str(tmp_path)
-    inject_config(app)
+    configure_store(app)
 
     store = app.config["SESSION_CACHELIB"]
     assert app.config["SESSION_TYPE"] == "cachelib"
@@ -230,18 +254,18 @@ def test_defaults_suit_production(tmp_path):
     assert app.config["SESSION_FILE_CLEANUP_INTERVAL"] == 3_600
 
 
-def test_init_feature_keeps_the_store_the_loader_configured(tmp_path):
-    """The loader calls inject_config before init_feature. A second store
-    would rescan the directory and leave the traced config pointing at an
-    object the app no longer uses."""
+def test_the_store_follows_what_the_framework_resolved(tmp_path, monkeypatch):
+    """Built in init_feature, after the framework resolved the values: a
+    docker/.env merged before the product changed its threshold still says
+    the default, and the product's value is the one the store keeps."""
+    monkeypatch.setenv("SESSION_FILE_DIR", str(tmp_path))
+    monkeypatch.setenv("SESSION_FILE_THRESHOLD", "100000")
     app = Flask(__name__)
-    os.environ["SESSION_FILE_DIR"] = str(tmp_path)
-    inject_config(app)
-    store = app.config["SESSION_CACHELIB"]
 
-    init_feature(app)
+    configure_store(app, SESSION_FILE_THRESHOLD=2500)
 
-    assert app.config["SESSION_CACHELIB"] is store
+    assert app.config["SESSION_FILE_THRESHOLD"] == 2500
+    assert app.config["SESSION_CACHELIB"]._threshold == 2500
 
 
 def test_a_visitor_lifetime_shorter_than_a_csrf_token_is_warned_about(
@@ -253,7 +277,7 @@ def test_a_visitor_lifetime_shorter_than_a_csrf_token_is_warned_about(
     app.config["WTF_CSRF_TIME_LIMIT"] = 3600
 
     with caplog.at_level(logging.WARNING):
-        inject_config(app)
+        configure_store(app)
 
     assert "SESSION_FILE_ANONYMOUS_LIFETIME" in caplog.text
     assert "WTF_CSRF_TIME_LIMIT" in caplog.text
@@ -265,7 +289,7 @@ def test_the_default_visitor_lifetime_outlives_a_csrf_token(tmp_path, caplog):
     app.config["WTF_CSRF_TIME_LIMIT"] = 3600
 
     with caplog.at_level(logging.WARNING):
-        inject_config(app)
+        configure_store(app)
 
     assert "SESSION_FILE_ANONYMOUS_LIFETIME" not in caplog.text
 
@@ -276,7 +300,7 @@ def test_settings_come_from_the_environment(tmp_path, monkeypatch):
     monkeypatch.setenv("SESSION_FILE_ANONYMOUS_LIFETIME", "7200")
     monkeypatch.setenv("SESSION_FILE_CLEANUP_INTERVAL", "0")
     app = Flask(__name__)
-    inject_config(app)
+    configure_store(app)
 
     store = app.config["SESSION_CACHELIB"]
     assert store._threshold == 2500
@@ -288,7 +312,7 @@ def test_a_blank_setting_means_the_default(tmp_path, monkeypatch):
     monkeypatch.setenv("SESSION_FILE_DIR", str(tmp_path))
     monkeypatch.setenv("SESSION_FILE_THRESHOLD", " ")
     app = Flask(__name__)
-    inject_config(app)
+    configure_store(app)
 
     assert app.config["SESSION_FILE_THRESHOLD"] == 100_000
 
@@ -299,7 +323,7 @@ def test_a_setting_that_is_not_a_count_is_refused_by_name(tmp_path, monkeypatch,
     monkeypatch.setenv("SESSION_FILE_THRESHOLD", raw)
 
     with pytest.raises(ValueError, match="SESSION_FILE_THRESHOLD"):
-        inject_config(Flask(__name__))
+        configure_store(Flask(__name__))
 
 
 class TestLifetimes:

@@ -11,6 +11,7 @@ license = "LGPL-3.0-or-later"
 license-files = ["COPYING", "COPYING.LESSER"]
 
 dependencies = [
+    "splent_framework>=1.30.0",
     "cachelib>=0.13",
 ]
 
@@ -70,3 +71,9 @@ SESSION_FILE_ANONYMOUS_LIFETIME = 86400
 # worker using the directory, 0 to sweep only when the store is over its
 # threshold.
 SESSION_FILE_CLEANUP_INTERVAL = 3600
+
+[tool.splent.config_schema]
+SESSION_FILE_DIR = { type = "str", bind = "deploy", help = "Where session files are written. A path on a volume keeps sessions across a recreated container." }
+SESSION_FILE_THRESHOLD = { type = "int", min = 0, bind = "deploy", help = "Sessions kept before the ones closest to expiry are evicted, 0 for no limit." }
+SESSION_FILE_ANONYMOUS_LIFETIME = { type = "int", min = 0, bind = "deploy", help = "Seconds a session nobody signed in to is kept, 0 for the same as a member's." }
+SESSION_FILE_CLEANUP_INTERVAL = { type = "int", min = 0, bind = "deploy", help = "Least seconds between two sweeps for expired sessions, 0 to sweep only when the store is full." }
