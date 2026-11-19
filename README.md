@@ -51,6 +51,13 @@ volumes:
   sessions:
 ```
 
+### Tests never use it
+
+A test app (`TESTING`) keeps its sessions in a temporary directory of the
+test process, removed when the process ends, whatever `SESSION_FILE_DIR`
+says. In development the server runs as root and the tests as you, in the
+same container, so the product's directory is not theirs to write.
+
 Every worker of the product has to see the same directory. Two containers
 on different hosts each with a directory of their own would sign people out
 whenever a load balancer sent them to the other one. That case is what

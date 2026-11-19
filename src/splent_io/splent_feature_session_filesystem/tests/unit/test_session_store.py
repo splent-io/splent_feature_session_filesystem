@@ -127,12 +127,15 @@ def configure_store(app, **product):
 def build_app(session_dir, configure=None):
     """A product in miniature: a login form and a page only members see."""
     app = Flask(__name__)
-    app.config.update(SECRET_KEY="test", TESTING=True)
+    app.config["SECRET_KEY"] = "test"
     if configure is None:
         os.environ["SESSION_FILE_DIR"] = str(session_dir)
         configure_store(app)
     else:
         configure(app)
+    # After the store: a test app keeps its sessions in a directory of its
+    # own, and these tests count the files in SESSION_DIR.
+    app.config["TESTING"] = True
     Session(app)
     CSRFProtect(app)
 
@@ -611,3 +614,28 @@ class TestPrune:
 
         assert len(session_files(tmp_path)) == 7
         assert all(store.get(f"session:live{n}") for n in range(6))
+
+
+def test_a_test_app_keeps_sessions_out_of_the_products_directory(tmp_path, monkeypatch):
+    """The development server, running as root, makes the product's
+    directory: a test app writing there failed or hung."""
+    product_dir = tmp_path / "product_sessions"
+    monkeypatch.setenv("SESSION_FILE_DIR", str(product_dir))
+    app = Flask(__name__)
+    app.config["TESTING"] = True
+
+    configure_store(app)
+
+    directory = app.config["SESSION_FILE_DIR"]
+    assert directory != str(product_dir)
+    assert os.path.isdir(directory) and os.access(directory, os.W_OK)
+    assert app.config["SESSION_CACHELIB"]._path == directory
+    assert not product_dir.exists()
+
+
+def test_test_apps_of_one_process_share_their_directory(monkeypatch):
+    from splent_io.splent_feature_session_filesystem.config import (
+        sessions_of_test_apps,
+    )
+
+    assert sessions_of_test_apps() == sessions_of_test_apps()
